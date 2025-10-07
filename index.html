@@ -1,0 +1,962 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Advanced Shopping Cart App</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Load Lucide Icons for aesthetic components -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Load Razorpay SDK for payment simulation -->
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <style>
+        /* Configure Inter font as the default sans serif font */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fc; /* Light background for the whole page */
+        }
+        /* Custom scrollbar for better aesthetics */
+        .scrollable-content::-webkit-scrollbar {
+            width: 8px;
+        }
+        .scrollable-content::-webkit-scrollbar-thumb {
+            background-color: #cbd5e1; /* slate-300 */
+            border-radius: 4px;
+        }
+        .scrollable-content::-webkit-scrollbar-track {
+            background: #f1f1f1;
+        }
+        /* Custom class for the price range slider thumb */
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #3b82f6; /* blue-500 */
+            cursor: pointer;
+            margin-top: -6px; /* Adjust based on track height */
+            box-shadow: 0 0 5px rgba(0, 0, 0, 0.2);
+        }
+        /* Style for the active color filter */
+        .color-filter.active {
+            border: 3px solid #3b82f6; /* blue-500 */
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.8);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Global Loading Spinner -->
+    <div id="loading-overlay" class="fixed inset-0 bg-gray-900 bg-opacity-75 z-50 flex items-center justify-center hidden">
+        <div class="flex flex-col items-center">
+            <svg class="animate-spin -ml-1 mr-3 h-10 w-10 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-4 text-white text-lg font-semibold">Loading data...</p>
+        </div>
+    </div>
+
+    <!-- Global Message Box (replaces alert/confirm) -->
+    <div id="message-box" class="fixed top-0 left-1/2 -translate-x-1/2 mt-4 p-4 rounded-lg shadow-xl z-50 transition-all duration-300 transform scale-0" style="min-width: 300px;">
+        <p id="message-text" class="font-medium"></p>
+    </div>
+
+    <!-- Navbar - Always Visible -->
+    <header class="bg-white shadow-md sticky top-0 z-40">
+        <nav class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex justify-between items-center">
+            <a href="#" onclick="router.navigate('index')" class="text-2xl font-bold text-blue-600 hover:text-blue-800 transition duration-300">
+                Shop<span class="text-gray-900">Verse</span>
+            </a>
+            <div class="flex items-center space-x-4">
+                <button onclick="router.navigate('shop')" class="nav-link">Shop</button>
+                <button id="nav-cart-btn" onclick="router.navigate('cart')" class="nav-link relative">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                    <span id="cart-count" class="absolute -top-1 -right-1 bg-red-500 text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center">0</span>
+                </button>
+                <div id="auth-links" class="flex space-x-2">
+                    <!-- Links populated by JS -->
+                </div>
+            </div>
+        </nav>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-grow max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 py-8">
+
+        <!-- 1. Index Page -->
+        <section id="app-index" class="view-section hidden">
+            <div class="text-center py-20 bg-blue-500 rounded-2xl shadow-lg text-white">
+                <h1 class="text-5xl font-extrabold mb-4">Welcome to ShopVerse</h1>
+                <p class="text-xl mb-8">Your ultimate destination for curated products.</p>
+                <button onclick="router.navigate('shop')" class="bg-white text-blue-600 hover:bg-gray-100 font-semibold py-3 px-8 rounded-full shadow-lg transition duration-300 transform hover:scale-105">
+                    Start Shopping
+                </button>
+                <p class="mt-8 text-sm">Please login or signup to fully unlock all features.</p>
+            </div>
+        </section>
+
+        <!-- 2. Login Page -->
+        <section id="app-login" class="view-section hidden flex justify-center items-center h-full">
+            <div class="w-full max-w-md bg-white p-8 rounded-xl shadow-2xl border border-gray-100">
+                <h2 class="text-3xl font-bold text-center text-gray-900 mb-6">Login</h2>
+                <form id="login-form" onsubmit="event.preventDefault(); auth.login(this)">
+                    <div class="mb-4">
+                        <label for="login-email" class="block text-sm font-medium text-gray-700">Email</label>
+                        <input type="email" id="login-email" required class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="mb-6">
+                        <label for="login-password" class="block text-sm font-medium text-gray-700">Password</label>
+                        <input type="password" id="login-password" required class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition duration-300 shadow-md">
+                        Sign In
+                    </button>
+                </form>
+                <p class="mt-6 text-center text-sm text-gray-600">
+                    Don't have an account? <button onclick="router.navigate('signup')" class="text-blue-600 hover:text-blue-700 font-medium">Sign Up</button>
+                </p>
+            </div>
+        </section>
+
+        <!-- 3. Signup Page -->
+        <section id="app-signup" class="view-section hidden flex justify-center items-center h-full">
+            <div class="w-full max-w-md bg-white p-8 rounded-xl shadow-2xl border border-gray-100">
+                <h2 class="text-3xl font-bold text-center text-gray-900 mb-6">Create Account</h2>
+                <form id="signup-form" onsubmit="event.preventDefault(); auth.signup(this)">
+                    <div class="mb-4">
+                        <label for="signup-username" class="block text-sm font-medium text-gray-700">Username</label>
+                        <input type="text" id="signup-username" required class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="mb-4">
+                        <label for="signup-email" class="block text-sm font-medium text-gray-700">Email</label>
+                        <input type="email" id="signup-email" required class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="mb-6">
+                        <label for="signup-password" class="block text-sm font-medium text-gray-700">Password (Min 6 chars)</label>
+                        <input type="password" id="signup-password" required minlength="6" class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition duration-300 shadow-md">
+                        Sign Up
+                    </button>
+                </form>
+                <p class="mt-6 text-center text-sm text-gray-600">
+                    Already have an account? <button onclick="router.navigate('login')" class="text-blue-600 hover:text-blue-700 font-medium">Log In</button>
+                </p>
+            </div>
+        </section>
+
+        <!-- 4. Shop Page -->
+        <section id="app-shop" class="view-section hidden">
+            <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
+                <!-- Sidebar Filters (Col 1 on large screens, full width on small) -->
+                <aside class="lg:col-span-1 p-4 bg-white rounded-xl shadow-lg h-fit sticky top-20">
+                    <h3 class="text-2xl font-bold mb-4 text-gray-800 border-b pb-2">Filters & Sorting</h3>
+
+                    <!-- Search Input and Sorting -->
+                    <div class="mb-6 space-y-4">
+                        <input type="text" id="product-search" oninput="shop.applyFilters()" placeholder="Search products by name..." class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150">
+
+                        <label for="product-sort" class="block text-sm font-medium text-gray-700">Sort By</label>
+                        <select id="product-sort" onchange="shop.applyFilters()" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-blue-500 focus:border-blue-500 transition duration-150 bg-white">
+                            <option value="default">Default</option>
+                            <option value="price-asc">Price: Low to High</option>
+                            <option value="price-desc">Price: High to Low</option>
+                            <option value="title-asc">Name: A to Z</option>
+                        </select>
+                    </div>
+
+                    <!-- Category Filter -->
+                    <div class="mb-6">
+                        <h4 class="text-lg font-semibold mb-3 text-gray-800">Categories</h4>
+                        <div id="category-filters" class="space-y-2">
+                            <!-- Checkboxes populated by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Price Range Filter -->
+                    <div class="mb-6">
+                        <h4 class="text-lg font-semibold mb-3 text-gray-800">Price Range</h4>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-sm font-medium text-gray-600">$0</span>
+                            <span id="price-range-value" class="text-lg font-bold text-blue-600">$500</span>
+                        </div>
+                        <input type="range" id="price-range-slider" min="0" max="1000" value="1000" step="10" oninput="shop.updatePriceRangeValue()" onchange="shop.applyFilters()" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer range-lg">
+                    </div>
+
+                    <!-- Simulated Color Filter -->
+                    <div class="mb-6">
+                        <h4 class="text-lg font-semibold mb-3 text-gray-800">Color (Simulated)</h4>
+                        <div id="color-filters" class="flex space-x-3">
+                            <button onclick="shop.selectColor(this, '')" class="color-filter h-8 w-8 rounded-full border-2 border-gray-300 shadow-md transition duration-200 active" style="background-color: transparent;" data-color=""></button>
+                            <button onclick="shop.selectColor(this, 'red')" class="color-filter h-8 w-8 rounded-full border-2 border-gray-300 shadow-md transition duration-200" style="background-color: #f87171;" data-color="red"></button>
+                            <button onclick="shop.selectColor(this, 'blue')" class="color-filter h-8 w-8 rounded-full border-2 border-gray-300 shadow-md transition duration-200" style="background-color: #60a5fa;" data-color="blue"></button>
+                            <button onclick="shop.selectColor(this, 'green')" class="color-filter h-8 w-8 rounded-full border-2 border-gray-300 shadow-md transition duration-200" style="background-color: #34d399;" data-color="green"></button>
+                        </div>
+                        <p class="text-xs text-gray-500 mt-2">Selecting a color shows all products.</p>
+                    </div>
+
+                    <button onclick="shop.resetFilters()" class="w-full bg-gray-200 text-gray-800 py-2 rounded-lg font-semibold hover:bg-gray-300 transition duration-300">
+                        Reset Filters
+                    </button>
+
+                </aside>
+
+                <!-- Product Catalog -->
+                <div class="lg:col-span-3">
+                    <h2 class="text-3xl font-bold mb-6 text-gray-900">Product Catalog</h2>
+                    <div id="product-list" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-6">
+                        <!-- Product Cards populated by JS -->
+                    </div>
+                    <div id="no-products-message" class="text-center py-10 hidden">
+                        <p class="text-xl text-gray-600">No products match your current filters. Try adjusting your selections.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 5. Cart Page -->
+        <section id="app-cart" class="view-section hidden">
+            <h2 class="text-3xl font-bold mb-8 text-gray-900">Your Shopping Cart</h2>
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                <!-- Cart Items List -->
+                <div class="lg:col-span-2 space-y-6" id="cart-items-container">
+                    <!-- Cart Items populated by JS -->
+                </div>
+
+                <!-- Cart Summary & Checkout -->
+                <div class="lg:col-span-1 bg-white p-6 rounded-xl shadow-lg h-fit">
+                    <h3 class="text-2xl font-bold mb-4 border-b pb-2 text-gray-800">Order Summary</h3>
+                    <div class="space-y-3">
+                        <div class="flex justify-between text-gray-600">
+                            <span>Subtotal (<span id="summary-item-count">0</span> items)</span>
+                            <span id="summary-subtotal">$0.00</span>
+                        </div>
+                        <div class="flex justify-between text-gray-600">
+                            <span>Shipping (Standard)</span>
+                            <span class="text-green-600">FREE</span>
+                        </div>
+                        <div class="flex justify-between pt-4 border-t border-gray-200 font-bold text-xl">
+                            <span>Total</span>
+                            <span id="summary-total" class="text-blue-600">$0.00</span>
+                        </div>
+                    </div>
+                    <button id="checkout-button" onclick="cart.handleCheckout()" class="mt-6 w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 transition duration-300 shadow-lg disabled:opacity-50" disabled>
+                        Proceed to Checkout
+                    </button>
+                    <p id="auth-checkout-warning" class="mt-4 text-sm text-red-500 text-center hidden">
+                        You must be logged in to checkout.
+                    </p>
+                </div>
+            </div>
+            <div id="empty-cart-message" class="text-center py-20 hidden">
+                <svg class="mx-auto h-16 w-16 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
+                <p class="mt-4 text-2xl font-semibold text-gray-700">Your cart is empty!</p>
+                <p class="text-gray-500">Looks like you haven't added anything to your cart yet.</p>
+                <button onclick="router.navigate('shop')" class="mt-6 bg-blue-600 text-white py-2 px-6 rounded-lg font-semibold hover:bg-blue-700 transition duration-300">
+                    Go to Shop
+                </button>
+            </div>
+        </section>
+
+        <!-- 6. Profile Page -->
+        <section id="app-profile" class="view-section hidden flex justify-center h-full">
+            <div class="w-full max-w-lg bg-white p-8 rounded-xl shadow-2xl border border-gray-100">
+                <h2 class="text-3xl font-bold text-center text-gray-900 mb-8">My Profile</h2>
+
+                <form id="profile-form" onsubmit="event.preventDefault(); profile.saveProfile(this)">
+                    <div class="mb-6">
+                        <label for="profile-username" class="block text-sm font-medium text-gray-700">Username</label>
+                        <input type="text" id="profile-username" required class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <div class="mb-6">
+                        <label for="profile-email" class="block text-sm font-medium text-gray-700">Email</label>
+                        <input type="email" id="profile-email" required class="mt-1 block w-full px-4 py-2 bg-gray-100 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500 cursor-not-allowed" readonly>
+                        <p class="text-xs text-gray-500 mt-1">Email cannot be changed.</p>
+                    </div>
+                    <div class="mb-6">
+                        <label for="profile-address" class="block text-sm font-medium text-gray-700">Address (Optional)</label>
+                        <textarea id="profile-address" rows="3" class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-blue-500 focus:border-blue-500"></textarea>
+                    </div>
+
+                    <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition duration-300 shadow-md">
+                        Save Profile Changes
+                    </button>
+                </form>
+
+                <button onclick="auth.logout()" class="mt-6 w-full bg-red-500 text-white py-2 rounded-lg font-semibold hover:bg-red-600 transition duration-300 shadow-md">
+                    Logout
+                </button>
+
+                <p id="profile-auth-warning" class="mt-6 text-sm text-red-500 text-center hidden">
+                    You must be logged in to view your profile.
+                </p>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-gray-800 text-white mt-auto">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 text-center">
+            <p>&copy; 2024 ShopVerse. All rights reserved. | <a href="#" onclick="router.navigate('index')" class="text-blue-400 hover:underline">Home</a></p>
+        </div>
+    </footer>
+
+    <script>
+        // Global state and utility functions
+        const state = {
+            products: [],
+            cart: JSON.parse(localStorage.getItem('cart') || '[]'),
+            currentUser: JSON.parse(localStorage.getItem('currentUser') || 'null'),
+            token: localStorage.getItem('token') || '',
+            filter: {
+                search: '',
+                category: [],
+                maxPrice: 1000,
+                color: '' // Simulated
+            },
+            sort: 'default',
+            categories: ['all', 'electronics', 'jewelery', "men's clothing", "women's clothing"]
+        };
+
+        const API_URL = 'https://fakestoreapi.com/products';
+
+        /**
+         * Utility to display a temporary message notification.
+         * @param {string} message - The message text.
+         * @param {string} type - 'success', 'error', 'warning', 'info'.
+         */
+        const showMessage = (message, type = 'info') => {
+            const box = document.getElementById('message-box');
+            const text = document.getElementById('message-text');
+
+            let bgColor = 'bg-blue-500';
+            let textColor = 'text-white';
+
+            switch (type) {
+                case 'success':
+                    bgColor = 'bg-green-500';
+                    break;
+                case 'error':
+                    bgColor = 'bg-red-500';
+                    break;
+                case 'warning':
+                    bgColor = 'bg-yellow-500';
+                    textColor = 'text-gray-900';
+                    break;
+            }
+
+            // Reset classes
+            box.className = 'fixed top-0 left-1/2 -translate-x-1/2 mt-4 p-4 rounded-lg shadow-xl z-50 transition-all duration-300 transform scale-0';
+            text.className = 'font-medium';
+
+            // Apply new classes
+            box.classList.add(bgColor);
+            text.classList.add(textColor);
+            text.textContent = message;
+
+            // Show animation
+            setTimeout(() => {
+                box.classList.remove('scale-0');
+                box.classList.add('scale-100');
+            }, 10);
+
+            // Hide animation
+            setTimeout(() => {
+                box.classList.remove('scale-100');
+                box.classList.add('scale-0');
+            }, 3000);
+        };
+
+        /**
+         * Global Router for handling single-page navigation.
+         */
+        const router = {
+            navigate: (viewName) => {
+                // Check authentication for protected routes
+                if (['shop', 'cart', 'profile'].includes(viewName) && !auth.isAuthenticated()) {
+                    showMessage('Please login to access this page.', 'warning');
+                    viewName = 'login';
+                }
+
+                // Hide all sections
+                document.querySelectorAll('.view-section').forEach(section => {
+                    section.classList.add('hidden');
+                });
+
+                // Show the requested section
+                const target = document.getElementById(`app-${viewName}`);
+                if (target) {
+                    target.classList.remove('hidden');
+                }
+
+                // Update content for dynamic pages
+                if (viewName === 'shop') {
+                    shop.applyFilters();
+                } else if (viewName === 'cart') {
+                    cart.renderCart();
+                } else if (viewName === 'profile') {
+                    profile.renderProfile();
+                } else if (viewName === 'login' || viewName === 'signup') {
+                    // Reset forms
+                    document.getElementById('login-form')?.reset();
+                    document.getElementById('signup-form')?.reset();
+                }
+
+                // Update auth state in navbar
+                auth.updateNav();
+
+                // Scroll to top
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            },
+
+            // Initializes the router to the index page
+            init: () => {
+                const initialView = auth.isAuthenticated() ? 'shop' : 'index';
+                router.navigate(initialView);
+            }
+        };
+
+        /**
+         * Authentication and User Management Module (using Local Storage).
+         */
+        const auth = {
+            // Generates a simple 'token' for demonstration
+            generateToken: (email) => {
+                return btoa(email + new Date().getTime());
+            },
+
+            // Retrieves all users from Local Storage
+            getUsers: () => {
+                return JSON.parse(localStorage.getItem('users') || '{}');
+            },
+
+            // Saves the list of users to Local Storage
+            saveUsers: (users) => {
+                localStorage.setItem('users', JSON.stringify(users));
+            },
+
+            // Signup Handler
+            signup: (form) => {
+                const username = form['signup-username'].value;
+                const email = form['signup-email'].value;
+                const password = form['signup-password'].value;
+
+                if (password.length < 6) {
+                    return showMessage('Password must be at least 6 characters.', 'error');
+                }
+
+                const users = auth.getUsers();
+                if (users[email]) {
+                    return showMessage('User with this email already exists.', 'error');
+                }
+
+                users[email] = { username, email, password, address: '' };
+                auth.saveUsers(users);
+
+                showMessage('Signup successful! Please log in.', 'success');
+                router.navigate('login');
+            },
+
+            // Login Handler
+            login: (form) => {
+                const email = form['login-email'].value;
+                const password = form['login-password'].value;
+
+                const users = auth.getUsers();
+                const user = users[email];
+
+                if (!user || user.password !== password) {
+                    return showMessage('Invalid email or password.', 'error');
+                }
+
+                state.currentUser = user;
+                state.token = auth.generateToken(user.email);
+                localStorage.setItem('currentUser', JSON.stringify(user));
+                localStorage.setItem('token', state.token);
+
+                showMessage(`Welcome back, ${user.username}!`, 'success');
+                router.navigate('shop');
+            },
+
+            // Logout Handler
+            logout: () => {
+                state.currentUser = null;
+                state.token = '';
+                localStorage.removeItem('currentUser');
+                localStorage.removeItem('token');
+                localStorage.removeItem('cart'); // Optionally clear cart on logout
+                state.cart = [];
+
+                showMessage('You have been successfully logged out.', 'info');
+                router.navigate('index');
+            },
+
+            // Check if a valid token exists
+            isAuthenticated: () => {
+                return !!state.token && !!state.currentUser;
+            },
+
+            // Updates the navigation bar links based on auth state
+            updateNav: () => {
+                const authLinks = document.getElementById('auth-links');
+                const cartBtn = document.getElementById('nav-cart-btn');
+                authLinks.innerHTML = '';
+                cart.updateCartCount();
+
+                if (auth.isAuthenticated()) {
+                    // Logged in view
+                    const username = state.currentUser.username || state.currentUser.email;
+                    authLinks.innerHTML = `
+                        <button onclick="router.navigate('profile')" class="nav-link bg-blue-100 text-blue-600 rounded-lg px-3 py-1 font-medium hover:bg-blue-200 transition duration-300">${username}</button>
+                    `;
+                    cartBtn.disabled = false;
+                } else {
+                    // Logged out view
+                    authLinks.innerHTML = `
+                        <button onclick="router.navigate('login')" class="nav-link">Login</button>
+                        <button onclick="router.navigate('signup')" class="nav-link bg-blue-600 text-white rounded-lg px-3 py-1 hover:bg-blue-700 transition duration-300">Signup</button>
+                    `;
+                    cartBtn.disabled = true;
+                }
+            }
+        };
+
+        /**
+         * Shop and Product Management Module.
+         */
+        const shop = {
+            // Fetches products from the FakeStoreAPI
+            fetchProducts: async () => {
+                document.getElementById('loading-overlay').classList.remove('hidden');
+                try {
+                    const response = await fetch(API_URL);
+                    if (!response.ok) throw new Error('Failed to fetch products');
+                    const data = await response.json();
+                    state.products = data;
+                    // Initialize filters based on fetched data
+                    shop.populateCategoryFilters();
+                    shop.updatePriceRangeValue(true); // Set initial max price
+                    shop.applyFilters();
+                } catch (error) {
+                    console.error('API Error:', error);
+                    showMessage('Could not fetch products. Check console for details.', 'error');
+                } finally {
+                    document.getElementById('loading-overlay').classList.add('hidden');
+                }
+            },
+
+            // Populates the category filter checkboxes
+            populateCategoryFilters: () => {
+                const container = document.getElementById('category-filters');
+                container.innerHTML = '';
+                state.categories.forEach(cat => {
+                    const id = `filter-category-${cat.replace(/\s/g, '-')}`;
+                    container.innerHTML += `
+                        <div class="flex items-center">
+                            <input type="checkbox" id="${id}" value="${cat}" onchange="shop.handleCategoryFilter(this)" class="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500">
+                            <label for="${id}" class="ml-2 text-sm text-gray-700 capitalize">${cat.replace("'", '’')}</label>
+                        </div>
+                    `;
+                });
+            },
+
+            // Handles category checkbox changes
+            handleCategoryFilter: (checkbox) => {
+                if (checkbox.value === 'all') {
+                    // If 'all' is checked, uncheck all others and clear filter array
+                    document.querySelectorAll('#category-filters input[type="checkbox"]').forEach(cb => {
+                        if (cb.value !== 'all') cb.checked = false;
+                    });
+                    state.filter.category = [];
+                } else {
+                    // If any other is checked, uncheck 'all'
+                    document.getElementById('filter-category-all').checked = false;
+                    const index = state.filter.category.indexOf(checkbox.value);
+                    if (checkbox.checked && index === -1) {
+                        state.filter.category.push(checkbox.value);
+                    } else if (!checkbox.checked && index !== -1) {
+                        state.filter.category.splice(index, 1);
+                    }
+                }
+                shop.applyFilters();
+            },
+
+            // Updates price slider value display
+            updatePriceRangeValue: (init = false) => {
+                const slider = document.getElementById('price-range-slider');
+                const display = document.getElementById('price-range-value');
+                if (init) {
+                    // Set max price on initial load (max from API is about 960)
+                    slider.value = 1000;
+                    state.filter.maxPrice = 1000;
+                }
+                display.textContent = `$${parseFloat(slider.value).toFixed(2)}`;
+                state.filter.maxPrice = parseFloat(slider.value);
+                if (!init) shop.applyFilters();
+            },
+
+            // Selects a simulated color filter
+            selectColor: (button, color) => {
+                document.querySelectorAll('.color-filter').forEach(btn => btn.classList.remove('active'));
+                button.classList.add('active');
+                state.filter.color = color;
+                shop.applyFilters();
+            },
+
+            // Resets all filters
+            resetFilters: () => {
+                document.getElementById('product-search').value = '';
+                document.getElementById('product-sort').value = 'default';
+                document.getElementById('price-range-slider').value = 1000;
+                document.getElementById('filter-category-all').checked = true;
+                document.querySelectorAll('.color-filter').forEach(btn => btn.classList.remove('active'));
+                document.querySelector('.color-filter[data-color=""]').classList.add('active');
+
+                document.querySelectorAll('#category-filters input[type="checkbox"]').forEach(cb => {
+                    if (cb.value !== 'all') cb.checked = false;
+                });
+
+                state.filter.search = '';
+                state.filter.category = [];
+                state.filter.maxPrice = 1000;
+                state.filter.color = '';
+                state.sort = 'default';
+
+                shop.updatePriceRangeValue();
+                shop.applyFilters();
+            },
+
+            // Applies all current filters and sorting to the products
+            applyFilters: () => {
+                // 1. Get current filter and sort settings
+                state.filter.search = document.getElementById('product-search').value.toLowerCase();
+                state.sort = document.getElementById('product-sort').value;
+
+                // 2. Filter Products
+                let filteredProducts = state.products.filter(product => {
+                    // Search Filter
+                    const passesSearch = product.title.toLowerCase().includes(state.filter.search);
+
+                    // Category Filter
+                    const passesCategory = state.filter.category.length === 0 || state.filter.category.includes(product.category);
+
+                    // Price Filter
+                    const passesPrice = product.price <= state.filter.maxPrice;
+
+                    // Simulated Color Filter (Always passes since API doesn't have color)
+                    const passesColor = true;
+
+                    return passesSearch && passesCategory && passesPrice && passesColor;
+                });
+
+                // 3. Sort Products
+                filteredProducts.sort((a, b) => {
+                    switch (state.sort) {
+                        case 'price-asc': return a.price - b.price;
+                        case 'price-desc': return b.price - a.price;
+                        case 'title-asc': return a.title.localeCompare(b.title);
+                        default: return 0; // default (API order)
+                    }
+                });
+
+                // 4. Render
+                shop.displayProducts(filteredProducts);
+            },
+
+            // Renders the product cards to the shop page
+            displayProducts: (products) => {
+                const list = document.getElementById('product-list');
+                const noProducts = document.getElementById('no-products-message');
+                list.innerHTML = '';
+
+                if (products.length === 0) {
+                    noProducts.classList.remove('hidden');
+                    return;
+                }
+                noProducts.classList.add('hidden');
+
+                products.forEach(product => {
+                    const price = parseFloat(product.price).toFixed(2);
+                    const isAdded = state.cart.some(item => item.id === product.id);
+
+                    list.innerHTML += `
+                        <div class="bg-white p-4 rounded-xl shadow-lg hover:shadow-xl transition duration-300 flex flex-col h-full">
+                            <div class="h-48 flex items-center justify-center overflow-hidden rounded-lg mb-4">
+                                <img src="${product.image}" alt="${product.title}" onerror="this.onerror=null;this.src='https://placehold.co/150x180/e2e8f0/64748b?text=Image+Not+Found';" class="max-h-full max-w-full object-contain">
+                            </div>
+                            <h3 class="text-lg font-semibold text-gray-800 line-clamp-2 min-h-[3rem]" title="${product.title}">${product.title}</h3>
+                            <p class="text-sm text-gray-500 capitalize mb-2">${product.category.replace("'", '’')}</p>
+                            <div class="flex items-center mb-4">
+                                <span class="text-xl font-bold text-blue-600">$${price}</span>
+                                <span class="ml-auto text-yellow-500 text-sm font-medium">${product.rating.rate.toFixed(1)}/5 (${product.rating.count})</span>
+                            </div>
+                            <button onclick="cart.addToCart(${product.id})" class="mt-auto w-full py-2 rounded-lg font-semibold transition duration-300 ${isAdded ? 'bg-green-500 hover:bg-green-600 text-white cursor-not-allowed' : 'bg-blue-600 hover:bg-blue-700 text-white'}" ${isAdded ? 'disabled' : ''}>
+                                ${isAdded ? 'In Cart' : 'Add to Cart'}
+                            </button>
+                        </div>
+                    `;
+                });
+
+                // Initialize Lucide icons after DOM update
+                lucide.createIcons();
+            }
+        };
+
+        /**
+         * Cart and Checkout Module.
+         */
+        const cart = {
+            // Saves cart data to Local Storage
+            saveCart: () => {
+                localStorage.setItem('cart', JSON.stringify(state.cart));
+                cart.updateCartCount();
+            },
+
+            // Updates the cart count badge in the navbar
+            updateCartCount: () => {
+                const count = state.cart.reduce((total, item) => total + item.quantity, 0);
+                document.getElementById('cart-count').textContent = count;
+            },
+
+            // Adds a product to the cart
+            addToCart: (productId) => {
+                if (!auth.isAuthenticated()) {
+                    showMessage('Please log in to add items to your cart.', 'warning');
+                    router.navigate('login');
+                    return;
+                }
+                const product = state.products.find(p => p.id === productId);
+                if (!product) return showMessage('Product not found.', 'error');
+
+                const cartItem = state.cart.find(item => item.id === productId);
+                if (cartItem) {
+                    cartItem.quantity += 1;
+                } else {
+                    state.cart.push({ ...product, quantity: 1 });
+                }
+
+                cart.saveCart();
+                showMessage(`${product.title} added to cart!`, 'success');
+                shop.applyFilters(); // Re-render product list to update button state
+            },
+
+            // Removes a product from the cart
+            removeFromCart: (productId) => {
+                state.cart = state.cart.filter(item => item.id !== productId);
+                cart.saveCart();
+                cart.renderCart();
+                showMessage('Item removed from cart.', 'info');
+                shop.applyFilters(); // Re-render shop page buttons
+            },
+
+            // Changes the quantity of an item
+            changeQuantity: (productId, delta) => {
+                const item = state.cart.find(item => item.id === productId);
+                if (!item) return;
+
+                item.quantity += delta;
+
+                if (item.quantity <= 0) {
+                    cart.removeFromCart(productId);
+                } else {
+                    cart.saveCart();
+                    cart.renderCart();
+                }
+            },
+
+            // Renders the cart items and summary on the Cart page
+            renderCart: () => {
+                const itemsContainer = document.getElementById('cart-items-container');
+                const emptyMessage = document.getElementById('empty-cart-message');
+                const checkoutBtn = document.getElementById('checkout-button');
+                const authWarning = document.getElementById('auth-checkout-warning');
+
+                if (!auth.isAuthenticated()) {
+                    itemsContainer.innerHTML = '';
+                    checkoutBtn.disabled = true;
+                    authWarning.classList.remove('hidden');
+                    return;
+                }
+                authWarning.classList.add('hidden');
+
+                if (state.cart.length === 0) {
+                    itemsContainer.innerHTML = '';
+                    emptyMessage.classList.remove('hidden');
+                    checkoutBtn.disabled = true;
+                    document.getElementById('summary-item-count').textContent = '0';
+                    document.getElementById('summary-subtotal').textContent = '$0.00';
+                    document.getElementById('summary-total').textContent = '$0.00';
+                    return;
+                }
+                emptyMessage.classList.add('hidden');
+
+                itemsContainer.innerHTML = '';
+                let subtotal = 0;
+                let totalItems = 0;
+
+                state.cart.forEach(item => {
+                    const itemTotal = item.price * item.quantity;
+                    subtotal += itemTotal;
+                    totalItems += item.quantity;
+
+                    itemsContainer.innerHTML += `
+                        <div class="flex p-4 bg-white rounded-xl shadow-md items-center space-x-4 transition duration-300 hover:shadow-lg">
+                            <div class="w-16 h-16 flex items-center justify-center border rounded-lg overflow-hidden">
+                                <img src="${item.image}" alt="${item.title}" onerror="this.onerror=null;this.src='https://placehold.co/64x64/e2e8f0/64748b?text=Img';" class="max-h-full max-w-full object-contain">
+                            </div>
+                            <div class="flex-grow">
+                                <h4 class="font-semibold text-gray-800 line-clamp-1">${item.title}</h4>
+                                <p class="text-sm text-gray-500">$${item.price.toFixed(2)} per item</p>
+                            </div>
+                            <div class="flex items-center space-x-2 border rounded-lg p-1">
+                                <button onclick="cart.changeQuantity(${item.id}, -1)" class="w-6 h-6 bg-gray-100 rounded-full hover:bg-gray-200 flex items-center justify-center">-</button>
+                                <span class="font-medium w-4 text-center">${item.quantity}</span>
+                                <button onclick="cart.changeQuantity(${item.id}, 1)" class="w-6 h-6 bg-gray-100 rounded-full hover:bg-gray-200 flex items-center justify-center">+</button>
+                            </div>
+                            <div class="font-bold text-lg w-20 text-right text-blue-600">
+                                $${itemTotal.toFixed(2)}
+                            </div>
+                            <button onclick="cart.removeFromCart(${item.id})" class="text-red-500 hover:text-red-700 transition duration-300 ml-2">
+                                <svg data-lucide="trash-2" class="w-5 h-5"></svg>
+                            </button>
+                        </div>
+                    `;
+                });
+
+                // Update summary
+                document.getElementById('summary-item-count').textContent = totalItems;
+                document.getElementById('summary-subtotal').textContent = `$${subtotal.toFixed(2)}`;
+                document.getElementById('summary-total').textContent = `$${subtotal.toFixed(2)}`; // Total is subtotal (free shipping)
+                checkoutBtn.disabled = false;
+                lucide.createIcons();
+            },
+
+            // Handles the checkout process (Razorpay simulation)
+            handleCheckout: () => {
+                if (state.cart.length === 0) {
+                    return showMessage('Your cart is empty!', 'warning');
+                }
+                if (!auth.isAuthenticated()) {
+                    return showMessage('You must be logged in to complete the purchase.', 'error');
+                }
+
+                const totalAmount = state.cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+
+                // Razorpay options (Mock data for demonstration)
+                const options = {
+                    key: 'rzp_test_xxxxxxxxxxxxxx', // Replace with your actual key in a real app
+                    amount: Math.round(totalAmount * 100), // Amount is in paise
+                    currency: 'USD',
+                    name: 'ShopVerse Inc.',
+                    description: 'E-commerce Purchase',
+                    image: 'https://placehold.co/50x50/3b82f6/ffffff?text=SV',
+                    handler: function (response) {
+                        // Successful Payment Simulation
+                        console.log('Razorpay Response:', response);
+                        cart.clearCart();
+                        showMessage(`Payment Successful! Transaction ID: ${response.razorpay_payment_id}`, 'success');
+                        router.navigate('shop'); // Redirect to shop after success
+                    },
+                    prefill: {
+                        name: state.currentUser.username,
+                        email: state.currentUser.email,
+                        contact: '9999999999'
+                    },
+                    notes: {
+                        address: state.currentUser.address || 'N/A'
+                    },
+                    theme: {
+                        color: '#3B82F6'
+                    }
+                };
+
+                try {
+                    const rzp = new window.Razorpay(options);
+                    rzp.open();
+                } catch (e) {
+                    console.error("Razorpay Error: Could not initialize/open payment gateway.", e);
+                    showMessage('Payment simulation failed. (Check console for Razorpay error)', 'error');
+                }
+            },
+
+            // Clears the cart after successful checkout
+            clearCart: () => {
+                state.cart = [];
+                cart.saveCart();
+            }
+        };
+
+        /**
+         * User Profile Management Module.
+         */
+        const profile = {
+            // Loads and displays current user data
+            renderProfile: () => {
+                const form = document.getElementById('profile-form');
+                const warning = document.getElementById('profile-auth-warning');
+                const user = state.currentUser;
+
+                if (!auth.isAuthenticated() || !user) {
+                    form.classList.add('hidden');
+                    warning.classList.remove('hidden');
+                    return;
+                }
+
+                form.classList.remove('hidden');
+                warning.classList.add('hidden');
+
+                document.getElementById('profile-username').value = user.username || '';
+                document.getElementById('profile-email').value = user.email || '';
+                document.getElementById('profile-address').value = user.address || '';
+            },
+
+            // Saves profile changes to Local Storage
+            saveProfile: (form) => {
+                if (!auth.isAuthenticated()) {
+                    return showMessage('You must be logged in to save profile changes.', 'error');
+                }
+
+                const newUsername = form['profile-username'].value;
+                const newAddress = form['profile-address'].value;
+                const email = state.currentUser.email;
+
+                // 1. Update global state and local user object
+                state.currentUser.username = newUsername;
+                state.currentUser.address = newAddress;
+                localStorage.setItem('currentUser', JSON.stringify(state.currentUser));
+
+                // 2. Update users list in Local Storage
+                const users = auth.getUsers();
+                if (users[email]) {
+                    users[email].username = newUsername;
+                    users[email].address = newAddress;
+                    auth.saveUsers(users);
+                }
+
+                showMessage('Profile successfully updated!', 'success');
+                auth.updateNav(); // Update username in navbar
+            }
+        };
+
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', async () => {
+            // 1. Set up the router and initial view
+            router.init();
+
+            // 2. Fetch products immediately (needed for shop/cart)
+            await shop.fetchProducts();
+
+            // 3. Add initial category filters
+            shop.populateCategoryFilters();
+        });
+
+        // Initialize Price Range Slider (since it's not handled via an external lib)
+        document.getElementById('price-range-slider').value = state.filter.maxPrice;
+        document.getElementById('price-range-value').textContent = `$${state.filter.maxPrice.toFixed(2)}`;
+
+    </script>
+</body>
+</html>
